@@ -337,6 +337,11 @@ class Facturxv10Xml extends BaseXml
     {
         $node = $this->doc->createElement('ram:ApplicableHeaderTradeSettlement');
         if (empty($this->minimum)) {
+            // BT-90: SEPA creditor identifier (Glaeubiger-Identifikationsnummer), direct debit (49/59) only
+            $creditorId = trim((string) ($this->invoice->user_creditor_id ?? ''));
+            if ($creditorId !== '' && in_array($this->paymentMeansTypecode(), ['49', '59'], true)) {
+                $node->appendChild($this->doc->createElement('ram:CreditorReferenceID', $creditorId));
+            }
             // Not for MINIMUM profile : InvoiceCurrencyCode is expected
             $node->appendChild($this->doc->createElement('ram:PaymentReference', $this->invoiceReference()));
         }
@@ -491,12 +496,23 @@ class Facturxv10Xml extends BaseXml
     {
         $iban = trim((string) ($this->invoice->user_iban ?? ''));
 	$bankAccount = trim((string) ($this->invoice->user_bank ?? ''));
+        // BT-81: UNTDID 4461 code of the invoice's payment method (issue #1650); empty falls back to 30 (bank transfer)
+        $typecode = $this->paymentMeansTypecode();
+        // BG-18: payer IBAN of the client, only used for direct debit (codes 49/59)
+        $payerIban = trim((string) ($this->invoice->client_iban ?? ''));
+        $isDirectDebit = in_array($typecode, ['49', '59'], true);
         $node = $this->doc->createElement('ram:SpecifiedTradeSettlementPaymentMeans');
 
-        $node->appendChild($this->doc->createElement('ram:TypeCode', '30'));
+        $node->appendChild($this->doc->createElement('ram:TypeCode', $typecode));
 
         // PayeePartyCreditorFinancialAccount
         if ($iban === '' && $bankAccount === '') {
+            if ($isDirectDebit && $payerIban !== '') {
+                // Direct debit: BG-16 with only PayerPartyDebtorFinancialAccount (BG-18) is valid
+                $node->appendChild($this->payerDebtorFinancialAccountNode($payerIban));
+
+                return $node;
+            }
             // Do not generate BG-16 at all when BT-84 is missing.
             // If TypeCode 30 is present without IBANID/ProprietaryID, EN16931 BR-50/BR-61 fails.
             return null;
@@ -511,7 +527,30 @@ class Facturxv10Xml extends BaseXml
 
         $node->appendChild($payeeNode);
 
+        // BG-18: PayerPartyDebtorFinancialAccount for direct debit (codes 49/59)
+        if ($isDirectDebit && $payerIban !== '') {
+            $node->appendChild($this->payerDebtorFinancialAccountNode($payerIban));
+        }
+
         return $node;
+    }
+
+    // BT-81: UNTDID 4461 payment means code of the invoice's payment method (issue #1650).
+    // Empty/NULL falls back to '30' (bank transfer), the previous fixed value.
+    protected function paymentMeansTypecode(): string
+    {
+        $typecode = trim((string) ($this->invoice->payment_method_typecode ?? ''));
+
+        return $typecode === '' ? '30' : $typecode;
+    }
+
+    // BG-18: PayerPartyDebtorFinancialAccount with the client's IBAN (BT-86)
+    protected function payerDebtorFinancialAccountNode(string $payerIban)
+    {
+        $payerNode = $this->doc->createElement('ram:PayerPartyDebtorFinancialAccount');
+        $payerNode->appendChild($this->doc->createElement('ram:IBANID', $payerIban));
+
+        return $payerNode;
     }
 
     protected function xmlSpecifiedTradeSettlementHeaderMonetarySummation()
