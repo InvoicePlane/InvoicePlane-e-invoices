@@ -216,7 +216,9 @@ class Facturxv10Xml extends BaseXml
         // The seller SIREN is stored in user_siren.
         if (empty($this->minimum) && $who == 'user') {
             $sellerSiren = $this->cleanedSiren($this->invoice->user_siren ?? '');
-            $node->appendChild($this->doc->createElement('ram:ID', $sellerSiren));
+            if ($sellerSiren !== '') {
+                $node->appendChild($this->doc->createElement('ram:ID', $sellerSiren));
+            }
         }
 
         $node->appendChild($this->doc->createElement('ram:Name', htmlsc($this->invoice->{$prop[1]}))); // *_name
@@ -224,50 +226,75 @@ class Facturxv10Xml extends BaseXml
         // SpecifiedLegalOrganization
         // For France, FactPulse / XP Z12-012 expects seller SIREN in BT-30: exactly 9 digits.
         if ($who == 'user') {
-            $sloNode = $this->doc->createElement('ram:SpecifiedLegalOrganization');
-            $idNode  = $this->doc->createElement('ram:ID', $this->cleanedSiren($this->invoice->user_siren ?? ''));
-            $idNode->setAttribute('schemeID', '0002');
-            $sloNode->appendChild($idNode);
-            $node->appendChild($sloNode);
+            $sellerSiren = $this->cleanedSiren($this->invoice->user_siren ?? '');
+            if ($sellerSiren !== '') {
+                $sloNode = $this->doc->createElement('ram:SpecifiedLegalOrganization');
+                $idNode  = $this->doc->createElement('ram:ID', $sellerSiren);
+                $idNode->setAttribute('schemeID', '0002');
+                $sloNode->appendChild($idNode);
+                $node->appendChild($sloNode);
+            }
         } elseif ( ! empty($this->options[$prop[9]])) { // *_eas_code
-            $sloNode = $this->doc->createElement('ram:SpecifiedLegalOrganization');
-            $idNode  = $this->doc->createElement('ram:ID', $this->invoice->{$prop[8]}); // *_tax_code
-            $idNode->setAttribute('schemeID', $this->options[$prop[9]]); // *_eas_code
-            $sloNode->appendChild($idNode);
-            $node->appendChild($sloNode);
+            $legalId = trim((string) ($this->invoice->{$prop[8]} ?? '')); // *_tax_code
+            if ($legalId !== '') {
+                $sloNode = $this->doc->createElement('ram:SpecifiedLegalOrganization');
+                $idNode  = $this->doc->createElement('ram:ID', $legalId);
+                $idNode->setAttribute('schemeID', $this->options[$prop[9]]); // *_eas_code
+                $sloNode->appendChild($idNode);
+                $node->appendChild($sloNode);
+            }
         }
 
         // XRechnung-CII-validation
         if ( ! empty($this->options['CII'])) {
             // Make array of user|client* properties
             $ciip = explode(' ', $who . '_' . implode(' ' . $who . '_', explode(' ', 'invoicing_contact phone mobile email')));
-            // Contact name
-            $ciiNode = $this->doc->createElement('ram:DefinedTradeContact');
-            $ciiNode->appendChild($this->doc->createElement('ram:PersonName', $this->invoice->{$ciip[0]})); // *_invoicing_contact
-            // Phone
-            $telNode = $this->doc->createElement('ram:TelephoneUniversalCommunication');
-            $tel = $this->invoice->{$ciip[1]} ?: $this->invoice->{$ciip[2]}; // *_phone or *_mobile
-            $telNode->appendChild($this->doc->createElement('ram:CompleteNumber', $tel));
-            $ciiNode->appendChild($telNode);
-            // E-mail
-            $melNode = $this->doc->createElement('ram:EmailURIUniversalCommunication');
-            $melNode->appendChild($this->doc->createElement('ram:URIID', $this->invoice->{$ciip[3]})); // *_email
-            $ciiNode->appendChild($melNode);
+            $contactName  = trim((string) ($this->invoice->{$ciip[0]} ?? '')); // *_invoicing_contact
+            $contactPhone = trim((string) (($this->invoice->{$ciip[1]} ?? '') ?: ($this->invoice->{$ciip[2]} ?? ''))); // *_phone or *_mobile
+            $contactEmail = trim((string) ($this->invoice->{$ciip[3]} ?? '')); // *_email
+            if ($contactName !== '' || $contactPhone !== '' || $contactEmail !== '') {
+                $ciiNode = $this->doc->createElement('ram:DefinedTradeContact');
+                if ($contactName !== '') {
+                    // Contact name
+                    $ciiNode->appendChild($this->doc->createElement('ram:PersonName', $contactName));
+                }
+                if ($contactPhone !== '') {
+                    // Phone
+                    $telNode = $this->doc->createElement('ram:TelephoneUniversalCommunication');
+                    $telNode->appendChild($this->doc->createElement('ram:CompleteNumber', $contactPhone));
+                    $ciiNode->appendChild($telNode);
+                }
+                if ($contactEmail !== '') {
+                    // E-mail
+                    $melNode = $this->doc->createElement('ram:EmailURIUniversalCommunication');
+                    $melNode->appendChild($this->doc->createElement('ram:URIID', $contactEmail));
+                    $ciiNode->appendChild($melNode);
+                }
 
-            $node->appendChild($ciiNode);
+                $node->appendChild($ciiNode);
+            }
         }
 
         // PostalTradeAddress
         $addressNode = $this->doc->createElement('ram:PostalTradeAddress');
         if (empty($this->minimum)) {
             // Not for MINIMUM profile : Only CountryID is expected
-            $addressNode->appendChild($this->doc->createElement('ram:PostcodeCode', htmlsc($this->invoice->{$prop[2]}))); // *_zip
-            $addressNode->appendChild($this->doc->createElement('ram:LineOne', htmlsc($this->invoice->{$prop[3]}))); // *_address_1
-            if($addr = $this->invoice->{$prop[4]}) { // *_address_2
-                $addressNode->appendChild($this->doc->createElement('ram:LineTwo', htmlsc($addr))); // *_address_2
+            $postcode = trim((string) ($this->invoice->{$prop[2]} ?? '')); // *_zip
+            if ($postcode !== '') {
+                $addressNode->appendChild($this->doc->createElement('ram:PostcodeCode', htmlsc($postcode)));
             }
-
-            $addressNode->appendChild($this->doc->createElement('ram:CityName', htmlsc($this->invoice->{$prop[5]}))); // *_city
+            $lineOne = trim((string) ($this->invoice->{$prop[3]} ?? '')); // *_address_1
+            if ($lineOne !== '') {
+                $addressNode->appendChild($this->doc->createElement('ram:LineOne', htmlsc($lineOne)));
+            }
+            $lineTwo = trim((string) ($this->invoice->{$prop[4]} ?? '')); // *_address_2
+            if ($lineTwo !== '') {
+                $addressNode->appendChild($this->doc->createElement('ram:LineTwo', htmlsc($lineTwo)));
+            }
+            $city = trim((string) ($this->invoice->{$prop[5]} ?? '')); // *_city
+            if ($city !== '') {
+                $addressNode->appendChild($this->doc->createElement('ram:CityName', htmlsc($city)));
+            }
         }
 
         $addressNode->appendChild($this->doc->createElement('ram:CountryID', htmlsc($this->invoice->{$prop[6]}))); // *_country
@@ -286,11 +313,13 @@ class Facturxv10Xml extends BaseXml
             $electronicAddress = $this->cleanedSiren($this->invoice->client_company ?? '');
         }
 
-        $uriNode = $this->doc->createElement('ram:URIUniversalCommunication');
-        $idNode = $this->doc->createElement('ram:URIID', $electronicAddress);
-        $idNode->setAttribute('schemeID', '0002');
-        $uriNode->appendChild($idNode);
-        $node->appendChild($uriNode);
+        if ($electronicAddress !== '') {
+            $uriNode = $this->doc->createElement('ram:URIUniversalCommunication');
+            $idNode = $this->doc->createElement('ram:URIID', $electronicAddress);
+            $idNode->setAttribute('schemeID', '0002');
+            $uriNode->appendChild($idNode);
+            $node->appendChild($uriNode);
+        }
 
         // SpecifiedTaxRegistration
         // Note for MINIMUM profile : ram:SpecifiedTaxRegistration is only expected for seller (user)
@@ -565,8 +594,9 @@ class Facturxv10Xml extends BaseXml
         // SpecifiedTradeProduct
         $tradeNode = $this->doc->createElement('ram:SpecifiedTradeProduct');
         $tradeNode->appendChild($this->doc->createElement('ram:Name', htmlsc($item->item_name)));
-        if ($item->item_description) {
-            $tradeNode->appendChild($this->doc->createElement('ram:Description', htmlsc($item->item_description)));
+        $itemDesc = trim((string) ($item->item_description ?? ''));
+        if ($itemDesc !== '') {
+            $tradeNode->appendChild($this->doc->createElement('ram:Description', htmlsc($itemDesc)));
         }
 
         $node->appendChild($tradeNode);

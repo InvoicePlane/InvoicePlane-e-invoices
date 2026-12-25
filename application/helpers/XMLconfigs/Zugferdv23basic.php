@@ -10,6 +10,6 @@ defined('BASEPATH') || exit('No direct script access allowed');
     'XMLname'     => 'factur-x.xml', // The name of file embedded in PDF (xrechnung.xml or zugferd-invoice.xml ...)
     'generator'   => 'Facturxv10', // Use the libraries/XMLtemplates/Facturxv10Xml.php
     'options'     => [
-        'GuidelineSpecifiedDocumentContextParameterID' => 'urn:cen.eu:en16931:2017#compliant#urn:zugferd:1p0:basic',
+        'GuidelineSpecifiedDocumentContextParameterID' => 'urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:basic',
     ],
 ];
